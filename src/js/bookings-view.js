@@ -11,6 +11,7 @@ import {
   accettaRichiestaCessione,
   rifiutaRichiestaCessione,
   getLimiteSettimanale,
+  getLimiteGiornaliero,
   getSettimaneAnticipo,
 } from "./db.js";
 import { getProfilePicUrl } from "./profile-utils.js";
@@ -69,6 +70,18 @@ export const limiteSettimanaleReady = (async () => {
   const { data, error } = await getLimiteSettimanale();
   if (!error && data != null) {
     MAX_WEEKLY_BOOKINGS = data;
+  } else {
+    showToast("error", "Errore nel recupero di dati. Riavvia l'app");
+  }
+})();
+
+// limite giornaliero (turni massimi per utente nello stesso giorno)
+export let MAX_DAILY_BOOKINGS = null;
+
+export const limiteGiornalieroReady = (async () => {
+  const { data, error } = await getLimiteGiornaliero();
+  if (!error && data != null) {
+    MAX_DAILY_BOOKINGS = data;
   } else {
     showToast("error", "Errore nel recupero di dati. Riavvia l'app");
   }
@@ -230,6 +243,24 @@ export function countWeeklyBookings(prenotazioni, referenceDate) {
   return prenotazioni.filter((p) => {
     const d = parseDbDate(p.data_prenotazione);
     return d >= weekStart && d <= weekEnd;
+  }).length;
+}
+
+// conta le prenotazioni dell'utente nello stesso giorno di referenceDate
+export function countDailyBookings(prenotazioni, referenceDate) {
+  const ref = !referenceDate
+    ? new Date()
+    : referenceDate instanceof Date
+      ? referenceDate
+      : parseDbDate(referenceDate);
+
+  return prenotazioni.filter((p) => {
+    const d = parseDbDate(p.data_prenotazione);
+    return (
+      d.getFullYear() === ref.getFullYear() &&
+      d.getMonth() === ref.getMonth() &&
+      d.getDate() === ref.getDate()
+    );
   }).length;
 }
 
@@ -482,6 +513,38 @@ export async function renderBookingsModal(profilo, viewDate) {
 
     row.append(label, counter);
     lista.appendChild(row);
+
+    // righe giornaliere indentate: solo i giorni con almeno una prenotazione
+    const perGiorno = new Map();
+    for (const p of prenotazioni ?? []) {
+      const d = parseDbDate(p.data_prenotazione);
+      if (d < startCopy || d > endCopy) continue;
+      const key = formatDbDate(d);
+      const entry = perGiorno.get(key) ?? { date: d, n: 0 };
+      entry.n++;
+      perGiorno.set(key, entry);
+    }
+
+    [...perGiorno.values()]
+      .sort((a, b) => a.date - b.date)
+      .forEach(({ date: d, n }) => {
+        const dRow = document.createElement("div");
+        dRow.className = "booking-week-row booking-day-row";
+        if (endCopy < now) dRow.classList.add("past");
+        if (startCopy <= now && now <= endCopy) dRow.classList.add("current-week");
+
+        const dLabel = document.createElement("span");
+        dLabel.className = "booking-week-label";
+        dLabel.textContent = `· ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+
+        const dCounter = document.createElement("span");
+        dCounter.className = "booking-week-count";
+        if (n >= MAX_DAILY_BOOKINGS) dCounter.classList.add("full");
+        dCounter.textContent = `${n}/${MAX_DAILY_BOOKINGS}`;
+
+        dRow.append(dLabel, dCounter);
+        lista.appendChild(dRow);
+      });
   }
 }
 
@@ -1256,7 +1319,10 @@ export async function initPrenotaModal() {
         // console.error("Errore salvataggio prenotazione:", err);
         btnConferma.innerHTML = testoOriginale;
         validatePrenotaForm(prenotaDataInput, prenotaTurnoSelect, btnConferma);
-        modal.open("booking-denied");
+        // distingue il limite giornaliero da quello settimanale (messaggio del trigger DB)
+        showBookingDenied(
+          /giornalier/i.test(err?.message ?? "") ? "giornaliero" : "settimanale",
+        );
       }
     },
     { signal },
@@ -1311,4 +1377,21 @@ export function resetTurnoSelect(select, btn) {
 // imposta 
 export function setMaxWeeklyBookings(valore) {
   MAX_WEEKLY_BOOKINGS = valore;
+}
+
+// aggiorna il limite giornaliero in memoria (usato dalla dashboard dopo il salvataggio)
+export function setMaxDailyBookings(valore) {
+  MAX_DAILY_BOOKINGS = valore;
+}
+
+// apre la modal di prenotazione negata con il titolo adatto al tipo di limite
+export function showBookingDenied(tipo = "settimanale") {
+  const title = document.getElementById("booking-denied-title");
+  if (title) {
+    title.textContent =
+      tipo === "giornaliero"
+        ? "Limite prenotazioni giornaliere raggiunto"
+        : "Limite prenotazioni settimanali raggiunto";
+  }
+  modal.open("booking-denied");
 }

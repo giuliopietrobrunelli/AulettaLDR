@@ -117,6 +117,11 @@
                     <span class="stat-card-value" id="stat-limite">—</span>
                     <span class="stat-card-sub">prenotazioni/settimana</span>
                 </div>
+                <div class="stat-card">
+                    <span class="stat-card-label">Limite giornaliero</span>
+                    <span class="stat-card-value" id="stat-limite-giornaliero">—</span>
+                    <span class="stat-card-sub">turni/giorno</span>
+                </div>
             </div>
         </section>
 
@@ -352,6 +357,21 @@
                             oninput="this.value=this.value.replace(/\D/g,'')" autocomplete="off"
                             style="max-width:100px">
                         <button class="w-text" id="btn-salva-limite" disabled>
+                            <i data-lucide="check" class="lucide"></i>
+                            <span>Salva</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <span class="section-title" style="font-size:14px">Limite turni giornalieri</span>
+                    <span class="setting-desc">Numero massimo di turni che un utente può prenotare nello stesso
+                        giorno. Si applica insieme al limite settimanale.</span>
+                    <div class="horizontal-container">
+                        <input type="number" id="input-limite-giornaliero" pattern="\d*" min="1"
+                            oninput="this.value=this.value.replace(/\D/g,'')" autocomplete="off"
+                            style="max-width:100px">
+                        <button class="w-text" id="btn-salva-limite-giornaliero" disabled>
                             <i data-lucide="check" class="lucide"></i>
                             <span>Salva</span>
                         </button>
@@ -676,7 +696,7 @@
             <div class="modal-header result-modal-header">
                 <div class="horizontal-container">
                     <i data-lucide="x"></i>
-                    <span class="modal-big-title">Limite prenotazioni raggiunto</span>
+                    <span class="modal-big-title" id="booking-denied-title">Limite prenotazioni raggiunto</span>
                 </div>
             </div>
             <div class="full-modal-footer">

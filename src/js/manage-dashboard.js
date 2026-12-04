@@ -13,6 +13,8 @@ import {
     updateSettimaneAnticipo,
     updateLimiteSettimanale,
     getLimiteSettimanale,
+    updateLimiteGiornaliero,
+    getLimiteGiornaliero,
     getPrenotazioniByDateRange,
 } from './db.js';
 import { supabase } from "./supabase-client.js";
@@ -21,7 +23,7 @@ import { showToast } from './toast.js';
 import { confirmAction } from "./confirm.js";
 import { modal } from './modal.js';
 import { calendarRender } from './calendar-render.js';
-import { setMaxWeeklyBookings } from './bookings-view.js';
+import { setMaxWeeklyBookings, setMaxDailyBookings } from './bookings-view.js';
 import {
     parseDbDate,
     formatDayTitle,
@@ -56,6 +58,7 @@ let prenotazioniFuture = [];
 let prenotazioniPassate = [];
 let turniCache = [];
 let limiteSettimanale = null;
+let limiteGiornaliero = null;
 let settimaneAnticipo = null;
 let pendingDeleteFn = null;
 let turnoInModificaId = null;
@@ -368,6 +371,7 @@ async function loadStats() {
         document.getElementById('stat-prenot-oggi').textContent = pOggi.length;
         document.getElementById('stat-tasso').textContent = `${tasso}%`;
         document.getElementById('stat-limite').textContent = limiteSettimanale;
+        document.getElementById('stat-limite-giornaliero').textContent = limiteGiornaliero ?? '—';
 
         const label = ora.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
         const labelEl = document.getElementById('stat-prenot-mese-label');
@@ -1263,6 +1267,30 @@ function fmtStatoBadge(stato) {
 // ─── Impostazioni ───────────────────────────────────────────────────────────
 async function loadImpostazioni() {
     await syncLimiteSettimanale();
+    await syncLimiteGiornaliero();
+
+    const limGEl = document.getElementById("input-limite-giornaliero");
+    const btnSalvaLimiteG = document.getElementById("btn-salva-limite-giornaliero");
+    if (limGEl) {
+        limGEl.value = limiteGiornaliero ?? "";
+        limGEl.dataset.initialValue = limiteGiornaliero ?? "";
+    }
+    if (limGEl && btnSalvaLimiteG && !limGEl.dataset.listenersAttached) {
+        limGEl.addEventListener("input", () => {
+            const changed = limGEl.value !== "" && limGEl.value !== limGEl.dataset.initialValue;
+            btnSalvaLimiteG.classList.toggle("active", changed);
+            btnSalvaLimiteG.disabled = !changed;
+        });
+        limGEl.addEventListener("blur", () => {
+            if (limGEl.value == "") {
+                limGEl.value = limGEl.dataset.initialValue;
+                btnSalvaLimiteG.classList.remove("active");
+                btnSalvaLimiteG.disabled = true;
+            }
+        });
+        limGEl.dataset.listenersAttached = "true";
+    }
+
     const limEl = document.getElementById("input-limite-settimanale");
     const btnSalvaLimite = document.getElementById("btn-salva-limite");
     if (limEl) {
@@ -1336,6 +1364,41 @@ async function syncLimiteSettimanale() {
     } catch (e) {
         console.error("syncLimiteSettimanale:", e);
     }
+}
+
+async function syncLimiteGiornaliero() {
+    try {
+        const { data, error } = await getLimiteGiornaliero();
+        if (!error && data != null) limiteGiornaliero = data;
+    } catch (e) {
+        console.error("syncLimiteGiornaliero:", e);
+    }
+}
+
+async function salvaLimiteGiornaliero() {
+    const limEl = document.getElementById("input-limite-giornaliero");
+    const btn = document.getElementById("btn-salva-limite-giornaliero");
+    const v = parseInt(limEl.value);
+    if (!v || v < 1) return;
+
+    try {
+        const { error } = await updateLimiteGiornaliero(v);
+        if (error) throw error;
+
+        limiteGiornaliero = v;
+        setMaxDailyBookings?.(v);
+        document.getElementById("stat-limite-giornaliero").textContent = v;
+        showToast("success", `Limite aggiornato a ${v} turni/giorno.`, "check");
+
+        limEl.value = v;
+        limEl.dataset.initialValue = v;
+    } catch (e) {
+        console.error("salvaLimiteGiornaliero:", e);
+        showToast("error", "Impossibile salvare l'impostazione.", "x");
+    }
+
+    btn.disabled = true;
+    btn.classList.remove("active");
 }
 
 async function salvaLimite() {
@@ -1423,6 +1486,7 @@ function initEventListeners() {
     document.getElementById('btn-refresh-feedback')?.addEventListener('click', () => loadFeedback());
 
     document.getElementById('btn-salva-limite')?.addEventListener('click', () => salvaLimite());
+    document.getElementById('btn-salva-limite-giornaliero')?.addEventListener('click', () => salvaLimiteGiornaliero());
     document.getElementById('btn-salva-anticipo')?.addEventListener('click', () => salvaAnticipo());
 
     // Bottoni "Annulla/Chiudi" generici: <button data-close-modal="nuovo-utente">
@@ -1503,6 +1567,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-nav-utenti')?.classList.add('active');
 
     await syncLimiteSettimanale();
+    await syncLimiteGiornaliero();
     await loadStats();
     await loadUtentiAdmin();
     await loadTurni();

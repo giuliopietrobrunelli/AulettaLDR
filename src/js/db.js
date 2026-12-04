@@ -1,6 +1,6 @@
 import { supabase } from "./supabase-client.js";
 
-import { countWeeklyBookings } from "./bookings-view.js";
+import { countWeeklyBookings, countDailyBookings } from "./bookings-view.js";
 import { showToast } from "./toast.js";
 
 // ─── get informazioni utente loggato e altri utenti ────────────────────────────────────────────
@@ -370,6 +370,18 @@ export async function cediPrenotazione(id_prenotazione, id_destinatario) {
     };
   }
 
+  // controllo limite giornaliero sul destinatario
+  const { data: limiteGiornaliero, error: limiteGError } = await getLimiteGiornaliero();
+  if (limiteGError) return { error: limiteGError };
+
+  const numeroPrenotazioniGiornaliere = countDailyBookings(prenDest || [], pren.data_prenotazione);
+
+  if (limiteGiornaliero != null && numeroPrenotazioniGiornaliere >= limiteGiornaliero) {
+    return {
+      error: new Error("Impossibile inviare la richiesta: il destinatario ha raggiunto il limite giornaliero di prenotazioni."),
+    };
+  }
+
 
 
   // recupera i dati del mittente per il testo della notifica
@@ -577,6 +589,61 @@ export async function accettaRichiestaCessione(id_richiesta) {
     }
   }
 
+  // controllo limite settimanale su chi accetta (turni attivi già suoi nella settimana del turno)
+  const { data: limiteS, error: limiteSErr } = await getLimiteSettimanale();
+  if (limiteSErr) return { error: limiteSErr };
+
+  if (limiteS != null) {
+    const ref = new Date(`${pren.data_prenotazione}T00:00:00`);
+    const da = new Date(ref);
+    da.setDate(da.getDate() - 7);
+    const a = new Date(ref);
+    a.setDate(a.getDate() + 7);
+    const iso = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+    const { data: mie, error: mieErr } = await supabase
+      .from("Prenotazione")
+      .select("data_prenotazione, Turno!inner(attivo)")
+      .eq("id_utente", myId)
+      .eq("Turno.attivo", true)
+      .gte("data_prenotazione", iso(da))
+      .lte("data_prenotazione", iso(a));
+
+    if (mieErr) return { error: mieErr };
+
+    if (countWeeklyBookings(mie ?? [], pren.data_prenotazione) >= limiteS) {
+      return {
+        error: new Error(
+          "Non puoi accettare: hai già raggiunto il limite settimanale di prenotazioni per quella settimana.",
+        ),
+      };
+    }
+  }
+
+  // controllo limite giornaliero su chi accetta (turni attivi già suoi nello stesso giorno)
+  const { data: limiteG, error: limiteGErr } = await getLimiteGiornaliero();
+  if (limiteGErr) return { error: limiteGErr };
+
+  if (limiteG != null) {
+    const { count: giaPrenotati, error: countErr } = await supabase
+      .from("Prenotazione")
+      .select("id_prenotazione, Turno!inner(attivo)", { count: "exact", head: true })
+      .eq("id_utente", myId)
+      .eq("data_prenotazione", pren.data_prenotazione)
+      .eq("Turno.attivo", true);
+
+    if (countErr) return { error: countErr };
+
+    if ((giaPrenotati ?? 0) >= limiteG) {
+      return {
+        error: new Error(
+          "Non puoi accettare: hai già raggiunto il limite giornaliero di turni per quel giorno.",
+        ),
+      };
+    }
+  }
+
   const { error: updateErr } = await supabase
     .from("Prenotazione")
     .update({ id_utente: myId, stato: "non_confermata", data_conferma: null })
@@ -689,6 +756,23 @@ export async function getLimiteSettimanale() {
   return { data: null, error: null };
 }
 
+// acquisisci la variabile limite giornaliero
+export async function getLimiteGiornaliero() {
+  const { data, error } = await supabase
+    .from('Impostazioni')
+    .select('valore')
+    .eq('nome', 'limite_giornaliero')
+    .maybeSingle();
+
+  if (error) return { data: null, error };
+
+  if (data && data.valore != null) {
+    return { data: Number(data.valore), error: null };
+  }
+
+  return { data: null, error: null };
+}
+
 // recupera tutti i feedback ricevuti, con i dati dell'utente che li ha inviati
 export async function getAllFeedback() {
   const { data, error } = await supabase
@@ -748,4 +832,12 @@ export async function updateLimiteSettimanale(valore) {
     .from('Impostazioni')
     .update({ valore: String(valore) })
     .eq('nome', 'limite_settimanale');
+}
+
+// aggiorna il limite giornaliero
+export async function updateLimiteGiornaliero(valore) {
+  return await supabase
+    .from('Impostazioni')
+    .update({ valore: String(valore) })
+    .eq('nome', 'limite_giornaliero');
 }

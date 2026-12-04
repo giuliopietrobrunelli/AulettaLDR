@@ -6,6 +6,9 @@ import {
   MAX_WEEKLY_BOOKINGS,
   countWeeklyBookings,
   limiteSettimanaleReady,
+  MAX_DAILY_BOOKINGS,
+  limiteGiornalieroReady,
+  showBookingDenied,
 } from "./bookings-view.js";
 import { supabase, sessionReady } from "./supabase-client.js";
 import {
@@ -1631,6 +1634,7 @@ export const calendarRender = {
     }
 
     await limiteSettimanaleReady; // aspetta che il limite sia caricato prima di controllare (evita bypass del limite)
+    await limiteGiornalieroReady;
 
     if (getPrenotazioniUtente && countWeeklyBookings) {
 
@@ -1664,7 +1668,25 @@ export const calendarRender = {
 
         // mostra modal limite settimanale raggiunto e blocca il procedimento
         if (esistenti + nuove > MAX_WEEKLY_BOOKINGS) {
-          modal.open("booking-denied");
+          showBookingDenied("settimanale");
+          return;
+        }
+      }
+
+      // limite giornaliero: conta per ogni giorno le prenotazioni esistenti + i nuovi slot
+      // (miePrenotazioni parte dall'inizio della settimana attuale, copre tutte le date selezionabili)
+      const nuovePerGiorno = new Map();
+      for (const slot of this.selectedSlots) {
+        nuovePerGiorno.set(slot.day, (nuovePerGiorno.get(slot.day) ?? 0) + 1);
+      }
+      for (const [giorno, nuove] of nuovePerGiorno) {
+        const esistenti = (miePrenotazioni ?? []).filter(
+          (p) =>
+            p.data_prenotazione.split("T")[0] === this.formatDateForDb(giorno),
+        ).length;
+
+        if (esistenti + nuove > MAX_DAILY_BOOKINGS) {
+          showBookingDenied("giornaliero");
           return;
         }
       }

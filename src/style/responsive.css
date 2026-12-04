@@ -293,6 +293,10 @@
         padding-inline: 0px;
         padding-block: 5px;
     }
+    .booking-week-row.booking-day-row {
+        padding-left: 14px;
+        padding-block: 2px;
+    }
 
     .modal.showing {
         pointer-events: auto;
