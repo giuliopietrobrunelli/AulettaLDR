@@ -2,7 +2,6 @@ import {
   getPrenotazioniByDateRange,
   getPrenotazioniUtente,
   getAllTurni,
-  confermaPresenza,
   createPrenotazione,
   annullaPrenotazione,
   cediPrenotazione,
@@ -13,6 +12,7 @@ import {
   getLimiteSettimanale,
   getLimiteGiornaliero,
   getSettimaneAnticipo,
+  isPrenotazioneBloccata,
 } from "./db.js";
 import { getProfilePicUrl } from "./profile-utils.js";
 import { showToast } from "./toast.js";
@@ -225,7 +225,7 @@ function getStatoInfo(prenotazione, isActive) {
   if (prenotazione.stato === "annullata") {
     return { label: "Annullata", className: "annullata" };
   }
-  return { label: "Non confermata", className: "non-confermata" };
+  return { label: "Prenotata", className: "non-confermata" };
 }
 
 // conta il numero di prenotazioni dell'utente nella settimana attuale
@@ -372,41 +372,8 @@ function createReservationCard(
 
     let shouldShowActions = false;
 
-    // bottone conferma presenza (solo se turno attivo e non già confermata)
-    if (
-      isActive &&
-      !prenotazione.data_conferma &&
-      prenotazione.stato !== "confermata"
-    ) {
-      const btnConfirm = document.createElement("button");
-      btnConfirm.type = "button";
-      btnConfirm.className = "w-text";
-      btnConfirm.innerHTML = "<span>Conferma presenza</span>";
-      btnConfirm.addEventListener("click", async () => {
-        btnConfirm.disabled = true;
-        const { error } = await confermaPresenza(prenotazione.id_prenotazione);
-        if (error) {
-          showToast("error", "Impossibile confermare la presenza", "x");
-          btnConfirm.disabled = false;
-          return;
-        }
-        showToast("success", "Presenza confermata", "check");
-        await refreshBookingsData();
-      });
-      actions.appendChild(btnConfirm);
-      shouldShowActions = true;
-    }
-
-    // bottone modifica — disponibile fino a 30 min dopo l'inizio del turno
-    const now = new Date();
-    const turnoStart = parseDbDate(prenotazione.data_prenotazione);
-    if (prenotazione.Turno?.orario_inizio) {
-      const [h, m] = prenotazione.Turno.orario_inizio.split(":").map(Number);
-      turnoStart.setHours(h, m, 0, 0);
-    }
-    const diffMinuti = (now - turnoStart) / 60000; // positivo = turno già iniziato
-
-    if (diffMinuti < 30 && prenotazione.stato !== "confermata") {
+    // bottone modifica — disponibile fino alle 23:59 del giorno prima; dalla mezzanotte la prenotazione è confermata
+    if (!isPrenotazioneBloccata(prenotazione.data_prenotazione)) {
       const btnEdit = document.createElement("button");
       btnEdit.type = "button";
       btnEdit.className = "w-text";

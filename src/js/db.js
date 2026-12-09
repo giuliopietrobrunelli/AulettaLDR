@@ -155,6 +155,13 @@ export async function getTurniByIndici(indici) {
     .in("indice", indici);
 }
 
+// una prenotazione è bloccata (confermata, non più modificabile) dalla mezzanotte del suo giorno
+export function isPrenotazioneBloccata(dataPrenotazione) {
+  const now = new Date();
+  const oggi = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return String(dataPrenotazione).split("T")[0] <= oggi;
+}
+
 // crea una nuova prenotazione singola
 export async function createPrenotazione({
   id_utente,
@@ -329,6 +336,13 @@ export async function cediPrenotazione(id_prenotazione, id_destinatario) {
   if (prenError || !pren) {
     return {
       error: new Error("prenotazione non trovata o non di tua proprietà"),
+    };
+  }
+
+  // una prenotazione già confermata (giorno iniziato) non può più essere ceduta
+  if (isPrenotazioneBloccata(pren.data_prenotazione)) {
+    return {
+      error: new Error("Prenotazione già confermata: non può più essere ceduta."),
     };
   }
 
@@ -575,18 +589,16 @@ export async function accettaRichiestaCessione(id_richiesta) {
   }
 
   const turno = pren.Turno;
-  if (turno?.orario_fine) {
-    const fineTurno = new Date(
-      `${pren.data_prenotazione}T${turno.orario_fine}`,
-    );
-    if (fineTurno.getTime() <= Date.now()) {
-      await supabase
-        .from("RichiestaCessione")
-        .update({ stato: "scaduta" })
-        .eq("id_richiesta", id_richiesta);
-      await eliminaNotificaRichiesta(id_richiesta, myId);
-      return { error: new Error("il turno richiesto è già terminato") };
-    }
+  // dalla mezzanotte del giorno della prenotazione la cessione non è più possibile
+  if (isPrenotazioneBloccata(pren.data_prenotazione)) {
+    await supabase
+      .from("RichiestaCessione")
+      .update({ stato: "scaduta" })
+      .eq("id_richiesta", id_richiesta);
+    await eliminaNotificaRichiesta(id_richiesta, myId);
+    return {
+      error: new Error("La richiesta è scaduta: la prenotazione è già confermata."),
+    };
   }
 
   // controllo limite settimanale su chi accetta (turni attivi già suoi nella settimana del turno)

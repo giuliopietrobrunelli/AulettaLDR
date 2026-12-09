@@ -362,14 +362,11 @@ async function loadStats() {
         const reg = tutti.filter(u => u.registrato);
         const pMese = resMese?.data ?? [];
         const pOggi = resOggi?.data ?? [];
-        const confermate = pMese.filter(p => p.stato === 'confermata' || p.data_conferma);
-        const tasso = pMese.length ? Math.round(confermate.length / pMese.length * 100) : 0;
 
         document.getElementById('stat-registrati').textContent = reg.length;
         document.getElementById('stat-totali').textContent = tutti.length;
         document.getElementById('stat-prenot-mese').textContent = pMese.length;
         document.getElementById('stat-prenot-oggi').textContent = pOggi.length;
-        document.getElementById('stat-tasso').textContent = `${tasso}%`;
         document.getElementById('stat-limite').textContent = limiteSettimanale;
         document.getElementById('stat-limite-giornaliero').textContent = limiteGiornaliero ?? '—';
 

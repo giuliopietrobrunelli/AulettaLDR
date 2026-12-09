@@ -18,6 +18,7 @@ import {
   createPrenotazioni,
   getPrenotazioniByDateRange,
   getPrenotazioniUtente,
+  isPrenotazioneBloccata,
 } from "./db.js";
 import { modal } from "./modal.js";
 import { profiloUtente } from "./user-state.js";
@@ -178,16 +179,8 @@ export const calendarRender = {
         const booking = this.getSlotBooking(day, turnId);
 
         if (booking) {
-          const [d, m, y] = day.split(".").map(Number);
-          const [h, min] = (booking.Turno?.orario_inizio ?? "00:00")
-            .split(":")
-            .map(Number);
-          const turnoStart = new Date(y, m - 1, d, h, min, 0, 0);
-          const now = new Date();
-          const diffMinuti = (now - turnoStart) / 60000; // positivo = turno già iniziato
-
-          // modificabile se non ancora iniziato, o entro 30 min dall'inizio
-          if (diffMinuti < 30 && booking.stato !== "confermata") {
+          // modificabile solo fino alle 23:59 del giorno prima; dalla mezzanotte è confermata
+          if (!isPrenotazioneBloccata(this.formatDateForDb(day))) {
             openModificaModal(booking);
           } else {
             const msg = "Prenotazione già confermata, non è modificabile";
@@ -1711,8 +1704,8 @@ export const calendarRender = {
 
       const testo =
         slotsAutoConfirm.length === 1
-          ? `Il turno delle ${nomi} è già iniziato da più di 30 minuti. Se lo prenoti verrà confermato automaticamente e non potrai rinunciarci.`
-          : `Uno deii turni selezionati è già iniziato da più di 30 minuti. Se lo prenoti verrà confermato automaticamente e non potrai rinunciarci.`;
+          ? `Il turno delle ${nomi} è per oggi. Se lo prenoti verrà confermato automaticamente e non potrai più rinunciarci né cederlo.`
+          : `Alcuni dei turni selezionati sono per oggi. Se li prenoti verranno confermati automaticamente e non potrai più rinunciarvi né cederli.`;
 
       document.getElementById("auto-confirm-warning-text").textContent = testo;
 
@@ -1915,7 +1908,7 @@ export const calendarRender = {
     return new Date(y, m - 1, d);
   },
 
-  // controlla se un turno oggi è passato, a metà (auto-confirm) o futuro
+  // controlla se un turno oggi è già passato oppure ancora prenotabile (auto-confirm)
   getTurnTimeStatus(turn) {
     const now = new Date();
     const toMinutes = (t) => {
@@ -1932,11 +1925,9 @@ export const calendarRender = {
     const endMin =
       !fine || fineMin === 0 || fineMin <= startMin ? 24 * 60 : fineMin;
 
-    const midMin = Math.floor((startMin + endMin) / 2);
-
     if (nowMin >= endMin) return "past";
-    if (nowMin >= midMin) return "auto-confirm";
-    return "future";
+    // ogni prenotazione per oggi viene confermata subito e non è più revocabile
+    return "auto-confirm";
   },
 };
 
